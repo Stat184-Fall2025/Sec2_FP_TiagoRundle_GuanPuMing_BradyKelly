@@ -1,0 +1,417 @@
+---
+title: "STAT 184 Final Group Project: NFL Trends Data Analysis"
+author: "Tiago Rundle, GuanPu Ming, Brady Kelly"
+date: "Dec. 19, 2025"
+date-modified: now
+
+format:
+    pdf:
+      toc: false
+      number-sections: true
+      number-depth: 5
+      fig-align: center
+      cap-location: top
+      geometry: 
+      - top=0.5in
+      - left=1in
+      - right=1in
+      - bottom=0.5in
+      colorlinks: true
+
+execute: 
+  echo: false
+  warning: false
+---
+
+# Introduction
+
+This project explores several long-term trends and relationships in the NFL using publicly available datasets obtained from Kaggle. Kaggle serves as a centralized platform that aggregates sports data from reliable sources and provides clear documentation, making it well suited for reproducible data analysis. Using these datasets, we investigate three main areas: (1) how NFL player height and weight have changed over time in the modern era, (2) the relationship between team success and the number of penalties called in a team’s favor, and (3) the relative importance and effectiveness of passing versus rushing in today’s NFL offenses. The data used in this project aligns with the FAIR principles, as it is findable through Kaggle, accessible without restrictions, interoperable through standard file formats, and reusable due to clear structure and licensing. Additionally, the CARE principles are met because the data is aggregated at the team or league level, does not involve sensitive personal information, and is used responsibly to generate insights rather than make judgments about individual players or officials. Together, these properties ensure that the analysis is transparent, ethical, and reproducible. The goal of this project is to analyze the accuracy of common claims made about the modern state of the NFL.
+
+# Exploration of Player Height and Weight Over Time
+
+**Problem Question**
+
+It is well known that since the early years of the NFL, player height and weight have increased substantially as training methods, nutrition, and specialization by position have evolved. Larger, faster, and stronger athletes gradually became the norm, particularly during the late 20th century. However, it is less clear whether this trend has continued into the modern era. This section examines whether player height and weight have continued to increase over roughly the past two decades, or whether these physical characteristics have largely stagnated in recent years.
+
+```{r}
+#| fig-pos: "H"
+#| fig-width: 5
+
+zip_path <- "~/Desktop/stat184/nfl_stats_2012-2024.zip"
+unzip(zip_path, exdir = "data")
+
+library(readr)
+library(dplyr)
+library(ggplot2)
+library(stringr)
+library(tidyr)
+library(knitr)
+
+defense_df <- read_csv("data/yearly_player_stats_defense.csv")
+offense_df <- read_csv("data/yearly_player_stats_offense.csv")
+
+clean_offense_df <- offense_df %>%
+    select(player_name, height, weight, season) %>%
+    filter(
+        !is.na(player_name),
+        !is.na(height),
+        !is.na(weight),
+        !is.na(season),
+        height != 0,
+        weight != 0
+    )
+
+clean_defense_df <- defense_df %>%
+    select(player_name, height, weight, season) %>%
+    filter(
+        !is.na(player_name),
+        !is.na(height),
+        !is.na(weight),
+        !is.na(season),
+        height != 0,
+        weight != 0
+    )
+
+combined_clean_df <- bind_rows(
+    mutate(clean_offense_df, position_group = "Offense"),
+    mutate(clean_defense_df, position_group = "Defense")
+)
+
+avg_metrics_df <- combined_clean_df %>%
+    group_by(season, position_group) %>%
+    summarise(
+        avg_height = mean(height, na.rm = TRUE),
+        avg_weight = mean(weight, na.rm = TRUE),
+        .groups = 'drop'
+    )
+
+min_season <- min(avg_metrics_df$season)
+max_season <- max(avg_metrics_df$season)
+x_breaks <- seq(from = min_season, to = max_season, by = 2)
+
+height_y_limits <- c(71, 76)
+height_y_breaks <- seq(from = height_y_limits[1], to = height_y_limits[2], by = 0.5)
+
+# Height Line Plot
+
+ggplot(avg_metrics_df, aes(x = season, y = avg_height, color = position_group)) +
+    geom_line() +
+    geom_point() +
+    labs(
+        title = "Average Player Height by Season",
+        x = "Season",
+        y = "Average Height (in)",
+        color = "Position Group" # Legend title
+    ) +
+    theme_minimal() +
+    scale_x_continuous(breaks = x_breaks) +
+    scale_y_continuous(limits = height_y_limits, breaks = height_y_breaks)
+```
+
+**Average Player Height Over Time**
+
+The first graph shows the average height of NFL players from 2012 to 2024. Over this period, average height remains remarkably stable, with only minor year-to-year fluctuations and no clear upward or downward trend. This suggests that, at least in the modern NFL, player height has reached a plateau. While teams may optimize height for specific positions, the league-wide average does not show continued growth, indicating that height may no longer be a primary dimension of physical change.
+
+```{r}
+weight_y_limits <- c(205, 260)
+weight_y_breaks <- seq(from = weight_y_limits[1], to = weight_y_limits[2], by = 5)
+
+# Weight Line Plot
+
+ggplot(avg_metrics_df, aes(x = season, y = avg_weight, color = position_group)) +
+    geom_line() +
+    geom_point() +
+    labs(
+        title = "Average Player Weight by Season",
+        x = "Season",
+        y = "Average Weight (lbs)",
+        color = "Position Group" # Legend title
+    ) +
+    theme_minimal() +
+    scale_x_continuous(breaks = x_breaks) +
+    scale_y_continuous(limits = weight_y_limits, breaks = weight_y_breaks)  
+```
+
+**Average Player Weight Over Time**
+
+The second graph displays the average weight of NFL players over the same time span. Similar to height, average weight shows relatively little change from year to year, with small fluctuations but no sustained increase. This stability suggests that while individual positions may experience shifts in ideal body composition, overall player weight across the league has remained consistent. Taken together with the height data, this supports the idea that the long-term increases in player size seen earlier in NFL history have largely leveled off in the modern era.
+
+```{r}
+
+# Weight Box Plot
+
+combined_clean_df <- bind_rows(
+    mutate(clean_offense_df, position_group = "Offense"),
+    mutate(clean_defense_df, position_group = "Defense")
+)
+
+combined_clean_df$season_factor <- as.factor(combined_clean_df$season)
+
+weight_y_limits <- c(150, 350)
+
+all_seasons <- levels(combined_clean_df$season_factor)
+
+breaks_to_keep <- all_seasons[seq(1, length(all_seasons), by = 2)]
+
+ggplot(combined_clean_df, aes(x = season_factor, y = weight)) +
+    
+    geom_boxplot(outlier.shape = NA) +
+    
+    labs(
+        title = "Weight Distribution by Season",
+        x = "Season",
+        y = "Player Weight (lbs)"
+    ) +
+    
+    scale_y_continuous(limits = weight_y_limits) +
+    
+    theme_minimal() +
+    
+    scale_x_discrete(breaks = breaks_to_keep) +
+    
+    theme(axis.text.x = element_text(angle = 0, hjust = 0.5))
+
+```
+
+**Player Weight Distribution Over Time**
+
+The third graph examines the full distribution of player weights for each season from 2012 to 2024. While the previous graph of average player weight suggests little change over time, averages alone do not tell the full story. It is possible for meaningful shifts to occur within subgroups of players. For example, maybe certain positions got heavier while others got lighter, without affecting the overall mean. To account for this possibility, the box plots give us a full picture of the distributions. Across seasons, the median weight remains very stable, and the interquartile range shows little variation over time. The overall spread of the data, including the upper and lower extremes, also appears consistent, with no clear widening or shifting of the distribution. This indicates that the stability seen in the average is not concealing offsetting changes among different types of players. Rather, the weight distribution itself has remained largely unchanged, further confirming that player size in the modern NFL has plateaued.
+
+**Conclusion of Player Height and Weight Exploration**
+
+Taken together, these results suggest that while NFL players became significantly larger over the long arc of league history, that trend has largely stabilized in the modern era. From 2012 to 2024, both average measurements and the full distributions of player height and weight remain remarkably consistent. The lack of noticeable shifts in medians, variability, or extremes indicates that player size has plateaued rather than continuing to increase. This suggests that teams may now be optimizing for attributes such as speed, agility, and positional specialization rather than pursuing continued gains in overall size.
+
+# Exploration of NFL Wins vs Penalties in Favor
+
+**Problem Question**
+
+It is widely known that the penalties called in NFL games often have an effect on the outcome. This section will be exploring whether or not this deems true. It is unclear if teams with more penalties called in their favor tend to win more games. This section determines if there is any correlation between the amount of games a team has won and the amount of penalties called in their favor.
+
+```{r}
+
+penalties <- read_csv("/Users/tiagorundle/Desktop/stat184/penalties.csv") #penalties
+wins <- read_csv("/Users/tiagorundle/Desktop/stat184/wins.csv") #wins
+
+team_map <- c(
+  "Buffalo" = "Buffalo Bills", "Bills" = "Buffalo Bills", "BUF" = "Buffalo Bills",
+  "Miami" = "Miami Dolphins", "Dolphins" = "Miami Dolphins", "MIA" = "Miami Dolphins",
+  "New England" = "New England Patriots", "Patriots" = "New England Patriots", "NE" = "New England Patriots",
+  "NY Jets" = "New York Jets", "Jets" = "New York Jets", "NYJ" = "New York Jets",
+  
+  "Baltimore" = "Baltimore Ravens", "Ravens" = "Baltimore Ravens", "BAL" = "Baltimore Ravens",
+  "Cincinnati" = "Cincinnati Bengals", "Bengals" = "Cincinnati Bengals", "CIN" = "Cincinnati Bengals",
+  "Cleveland" = "Cleveland Browns", "Browns" = "Cleveland Browns", "CLE" = "Cleveland Browns",
+  "Pittsburgh" = "Pittsburgh Steelers", "Steelers" = "Pittsburgh Steelers", "PIT" = "Pittsburgh Steelers",
+  
+  "Houston" = "Houston Texans", "Texans" = "Houston Texans", "HOU" = "Houston Texans",
+  "Indianapolis" = "Indianapolis Colts", "Colts" = "Indianapolis Colts", "IND" = "Indianapolis Colts",
+  "Jacksonville" = "Jacksonville Jaguars", "Jaguars" = "Jacksonville Jaguars", "JAX" = "Jacksonville Jaguars",
+  "Tennessee" = "Tennessee Titans", "Titans" = "Tennessee Titans", "TEN" = "Tennessee Titans",
+  
+  "Denver" = "Denver Broncos", "Broncos" = "Denver Broncos", "DEN" = "Denver Broncos",
+  "Kansas City" = "Kansas City Chiefs", "Chiefs" = "Kansas City Chiefs", "KC" = "Kansas City Chiefs",
+  "Las Vegas" = "Las Vegas Raiders", "Oakland" = "Las Vegas Raiders",
+  "Raiders" = "Las Vegas Raiders", "LV" = "Las Vegas Raiders", "OAK" = "Las Vegas Raiders",
+  "LA Chargers" = "Los Angeles Chargers", "San Diego" = "Los Angeles Chargers",
+  "Chargers" = "Los Angeles Chargers", "LAC" = "Los Angeles Chargers", "SD" = "Los Angeles Chargers",
+  
+  "Dallas" = "Dallas Cowboys", "Cowboys" = "Dallas Cowboys", "DAL" = "Dallas Cowboys",
+  "NY Giants" = "New York Giants", "Giants" = "New York Giants", "NYG" = "New York Giants",
+  "Philadelphia" = "Philadelphia Eagles", "Eagles" = "Philadelphia Eagles", "PHI" = "Philadelphia Eagles",
+  "Washington" = "Washington Commanders", "Washington Football Team" = "Washington Commanders",
+  "Commanders" = "Washington Commanders", "WAS" = "Washington Commanders",
+  
+  "Chicago" = "Chicago Bears", "Bears" = "Chicago Bears", "CHI" = "Chicago Bears",
+  "Detroit" = "Detroit Lions", "Lions" = "Detroit Lions", "DET" = "Detroit Lions",
+  "Green Bay" = "Green Bay Packers", "Packers" = "Green Bay Packers", "GB" = "Green Bay Packers",
+  "Minnesota" = "Minnesota Vikings", "Vikings" = "Minnesota Vikings", "MIN" = "Minnesota Vikings",
+  
+  "Atlanta" = "Atlanta Falcons", "Falcons" = "Atlanta Falcons", "ATL" = "Atlanta Falcons",
+  "Carolina" = "Carolina Panthers", "Panthers" = "Carolina Panthers", "CAR" = "Carolina Panthers",
+  "New Orleans" = "New Orleans Saints", "Saints" = "New Orleans Saints", "NO" = "New Orleans Saints",
+  "Tampa Bay" = "Tampa Bay Buccaneers", "Buccaneers" = "Tampa Bay Buccaneers", "TB" = "Tampa Bay Buccaneers",
+  
+  "Arizona" = "Arizona Cardinals", "Cardinals" = "Arizona Cardinals", "ARI" = "Arizona Cardinals",
+  "LA Rams" = "Los Angeles Rams", "St. Louis" = "Los Angeles Rams", "Rams" = "Los Angeles Rams",
+  "LAR" = "Los Angeles Rams", "STL" = "Los Angeles Rams",
+  "San Francisco" = "San Francisco 49ers", "49ers" = "San Francisco 49ers", "SF" = "San Francisco 49ers",
+  "Seattle" = "Seattle Seahawks", "Seahawks" = "Seattle Seahawks", "SEA" = "Seattle Seahawks"
+)
+
+team_abbrev <- c(
+  "Arizona Cardinals" = "ARI",
+  "Atlanta Falcons" = "ATL",
+  "Baltimore Ravens" = "BAL",
+  "Buffalo Bills" = "BUF",
+  "Carolina Panthers" = "CAR",
+  "Chicago Bears" = "CHI",
+  "Cincinnati Bengals" = "CIN",
+  "Cleveland Browns" = "CLE",
+  "Dallas Cowboys" = "DAL",
+  "Denver Broncos" = "DEN",
+  "Detroit Lions" = "DET",
+  "Green Bay Packers" = "GB",
+  "Houston Texans" = "HOU",
+  "Indianapolis Colts" = "IND",
+  "Jacksonville Jaguars" = "JAX",
+  "Kansas City Chiefs" = "KC",
+  "Las Vegas Raiders" = "LV",
+  "Los Angeles Chargers" = "LAC",
+  "Los Angeles Rams" = "LAR",
+  "Miami Dolphins" = "MIA",
+  "Minnesota Vikings" = "MIN",
+  "New England Patriots" = "NE",
+  "New Orleans Saints" = "NO",
+  "New York Giants" = "NYG",
+  "New York Jets" = "NYJ",
+  "Philadelphia Eagles" = "PHI",
+  "Pittsburgh Steelers" = "PIT",
+  "San Francisco 49ers" = "SF",
+  "Seattle Seahawks" = "SEA",
+  "Tampa Bay Buccaneers" = "TB",
+  "Tennessee Titans" = "TEN",
+  "Washington Commanders" = "WAS"
+)
+
+
+standardize_team <- function(x) {
+  x <- str_trim(x)
+  ifelse(x %in% names(team_map), team_map[x], x)
+}
+
+penalties <- penalties %>%
+  mutate(team_std = standardize_team(Beneficiary))
+
+wins <- wins %>%
+  mutate(team_std = standardize_team(team))
+
+penalties_team <- penalties %>%
+  group_by(team_std) %>%
+  summarise(penalties = n(), .groups = "drop")
+
+wins_team <- wins %>%
+  group_by(team_std) %>%
+  summarise(wins = sum(wins, na.rm = TRUE), .groups = "drop")
+
+team_summary <- wins_team %>%
+  inner_join(penalties_team, by = "team_std") %>%
+  mutate(team_abbr = team_abbrev[team_std])
+
+team_table <- team_summary %>%
+  arrange(desc(wins)) %>%
+  select(
+    Team = team_std,
+    Abbreviation = team_abbr,
+    Wins = wins,
+    Penalties = penalties
+  )
+
+kable(
+  team_table,
+  caption = "Wins and Penalties by NFL Team",
+  align = "lccc"
+)
+  
+```
+
+**Wins vs Penalties Table**
+
+This table displays each NFL team, along with their win total and their penalties in favor. It is displayed side by side. The teams with the most wins are at the top of the table while the teams with the least are at the bottom. As you go lower on the table it is obvious that the amount of penalties in favor in decreasing.
+
+```{r}
+
+ggplot(team_summary, aes(x = wins, y = penalties)) +
+  geom_point(size = 3, alpha = 0.8) +
+  geom_text(aes(label = team_abbr),
+            hjust = 0, vjust = 1.2, size = 3) +
+  labs(
+    title = "Wins vs Penalties by Team",
+    x = "Total Wins",
+    y = "Total Penalties"
+  ) +
+  theme_minimal()
+
+```
+
+**Wins vs Penalties Scatterplot**
+
+This scatterplot shows a dot for each team in the NFL. The y-axis correlates to the total amount of penalties each team received in their favor. While the x-axis is the teams win total. The data used comes from the years 2009-2023. This scatterplot shows that there is a correlation between wins and penalties in favor. This suggests that the more penalties teams receive in their favor, the more likely they are to win games. This plot could mean one of two things. Either bad teams commit a lot of penalties when playing good teams, or good teams commit less penalties against bad teams. Another thing this could mean is that the officials in the NFL help certain teams more than others by giving them calls in their favor.
+
+**Conclusion of Wins vs Penalties Exploration**
+
+Looking at these results we can determine that there is a correlation between the amount of games a team wins and the amount of penalties called in their favor. It tends to show that teams with a lot of wins also experience a lot of penalties in their favor. This suggests that teams either win because they receive a lot of penalties called in their favor, or that there is some other reason that winning teams receive more penalty calls in their favor.
+
+# Exploration of Passing vs Rushing
+
+**Problem Question**
+
+It is widely known that NFL teams are choosing to pass more than they used to, and many fans believe the league has become a “passing league.” This section explores whether that idea is supported by data. It is not always obvious from watching games if passing is truly becoming more important than rushing across seasons. Using league-wide season statistics, this section looks at how passing and rushing compare over time by checking trends in passing vs rushing touchdowns and efficiency (such as EPA per play). The goal is to see whether passing has clearly pulled ahead of rushing and whether the gap has grown in recent years.
+
+```{r}
+# Acquire data
+information <- read.csv("/Users/tiagorundle/Desktop/stat184/information.csv", header = TRUE)
+
+# compute statistics
+newdata <- information %>%
+  group_by(Season) %>%
+  summarise(
+    across(everything(), ~round(mean(.), 2)),
+    .groups = 'drop'
+  )
+
+# Convert data into long data
+newdata_long <- newdata %>%
+  pivot_longer(
+    cols = c(Pass_TD, Rush_TD),
+    names_to = "TD",
+    values_to = "TD_value"
+  )
+
+# Bar Plot
+ggplot(data = newdata_long, aes(x = factor(Season), y = TD_value, fill = factor(TD))) +
+  geom_bar(stat = "identity", position = "dodge") +
+  labs(title = "Bar Plot of Passing vs Rushing Touchdowns", x = "Season", y = "Average Touchdowns per Team") +
+  theme(plot.title = element_text(hjust = 0.5, vjust = 0.5),
+        legend.position = "bottom",
+        legend.title = element_blank())
+```
+
+**Passing vs Rushing Touchdowns Bar Plot**
+
+This bar chart shows that teams score more touchdowns by passing than by rushing in every season. Passing TDs are about the same in 2022 (23.44) and 2023 (23.56), then they go up the most in 2024 (25.28). In 2025, passing TDs drop to 21.53, which is the lowest in these four years. Rushing TDs are always lower than passing TDs: they are around 15 in 2022–2024 (15.22, 14.69, 15.97), then fall to 13.28 in 2025. The main message is simple: scoring is more driven by the pass than the run, and 2024 looks like the strongest year for total TD scoring, while 2025 looks weaker for both.
+
+```{r}
+# Line Plot
+ggplot() +
+  geom_line(data = newdata_long, aes(x = as.factor(Season), y = EPA.Pass, group = 1, color = "EPA/Pass（%）"), linewidth = 1) + 
+  geom_line(data = newdata_long, aes(x = as.factor(Season), y = EPA.Rush, group = 1, color = "EPA/Rush（%）"), linewidth = 1, linetype = "dashed") +
+  labs(title = "Line Plot of Rushing vs Passing Efficiency", x = "Season", y = "EPA") +
+  scale_y_continuous(
+    breaks = seq(-0.1, 0.1, by = 0.01),
+  ) +
+  theme_bw() +
+  theme(plot.title = element_text(hjust = 0.5, vjust = 0.5),
+        legend.position = "bottom",
+        legend.title = element_blank())
+```
+
+**Passing vs Rushing Effectiveness Line Plot**
+
+This line chart shows how effective passing and rushing were using EPA (expected points added). Passing is higher than rushing in every year. EPA/Pass is clearly positive in 2022 (around 0.07), meaning passing plays added value that season. In 2023, EPA/Pass drops below zero (around -0.02), so passing became less effective compared to the other years. Then it bounces back in 2024 (around 0.03) and stays slightly positive in 2025 (around 0.02). EPA/Rush is negative in every season, meaning rushing plays added less value overall, but it still changes over time: it is around -0.04 in 2022, drops to about -0.07 in 2023 (worst point), then improves in 2024 and improves again in 2025 (closer to zero). So 2023 looks like the hardest year for both pass and run efficiency, and 2025 shows the best rushing efficiency of the four years (even though it is still negative).
+
+**Conclusion of Passing vs Rushing Exploration**
+
+Overall, the results support the idea that the NFL today is mostly a passing league. Passing touchdowns are higher than rushing touchdowns in every season shown, and passing creates more value per play than rushing. At the same time, the numbers still change from year to year—some seasons look more efficient, and some look worse. But the main message stays the same: passing is usually the bigger driver of offense, while rushing is helpful but tends to be less efficient.
+
+# Final Conclusions
+
+Across all three areas of exploration, this project highlights how the modern NFL has reached a point of relative stability while still exhibiting meaningful strategic patterns. First, the analysis of player height and weight from 2012 to 2024 shows that the long-term growth in player size has largely plateaued, suggesting that teams now prioritize attributes such as speed, agility, and role-specific optimization rather than continued increases in size. Second, the exploration of wins versus penalties in favor reveals a clear correlation between team success and the number of favorable penalty calls, indicating that winning teams tend to benefit from more penalties, though the underlying cause remains unclear. Finally, the passing versus rushing analysis confirms that the NFL is predominantly a passing league. This is because passing touchdowns and efficiency consistently exceed rushing, even though both fluctuate from season to season. Overall, these findings illustrate how modern NFL performance is shaped less by physical growth and more by efficiency, discipline, and strategic emphasis on the passing game.
+
+\newpage
+
+# Code Appendix
+```{r codeAppend, ref.label=knitr::all_labels(), echo=TRUE, eval=FALSE}
+```
+
+
+
